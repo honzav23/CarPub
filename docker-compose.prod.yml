@@ -47,11 +47,11 @@ services:
       retries: 3
     networks:
       - carpubNetwork
-      - network
+      - edge
 
 networks:
-  network:
-    name: kristyna-dev
-    external: true
+  # Shared only with base nginx (PROJECT_EDGE_NETWORK_CarPub in dexter.conf), not kristyna-dev
+  edge:
+    name: carpub-edge
   carpubNetwork:
     name: carpubNetwork
