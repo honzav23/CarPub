@@ -5,12 +5,15 @@ import {gql, request} from "https://deno.land/x/graphql_request@v4.1.0/mod.ts";
 import type { OTPGraphQLTrip } from "../types/OTPGraphQLData.ts";
 import type { TransportMode } from '../../types/TransportMode.ts'
 import type { LatLngTuple } from "../../types/TripRequest.ts";
+import { appLogger } from "../logger.ts";
 
 /**
- * Gets available transfer stops from .csv file
- * @returns Promise of all transfer stops
+ * Gets available transfer stops from .csv file, enriched with stop places from OTP.
+ * When OTP is unavailable, the stops are built from the CSV alone and `fromOtp` is false
+ * (the server must not crash because an external service is down).
+ * @returns Promise of all transfer stops and whether OTP data was used
  */
-async function getTransferStops(): Promise<TransferStop[]> {
+async function getTransferStops(): Promise<{ transferStops: TransferStop[], fromOtp: boolean }> {
     const text = Deno.readTextFileSync(`${rootDir}/transferStops/transferStopsWithParkingLots.csv`);
     const csvData = parse(text, {skipFirstRow: true, separator: ';', strip: true});
 
@@ -32,9 +35,19 @@ async function getTransferStops(): Promise<TransferStop[]> {
     const otpUrl = Deno.env.get('OTP_URL')
 
     if (!otpUrl) {
-        return []
+        return { transferStops: [], fromOtp: false }
     }
-    const data = await request(otpUrl, query, variables)
+    // deno-lint-ignore no-explicit-any
+    let data: any = { quays: [] }
+    let fromOtp = true
+    try {
+        data = await request(otpUrl, query, variables)
+    }
+    catch (error) {
+        fromOtp = false
+        const message = error instanceof Error ? error.message : String(error)
+        appLogger.warn("OTP unavailable, transfer stops taken from CSV only: {message}", { message: message.slice(0, 200) })
+    }
 
     const transferPoints: TransferStop[] = []
 
@@ -49,7 +62,7 @@ async function getTransferStops(): Promise<TransferStop[]> {
         }
         transferPoints.push(transferStop)
     }
-    return transferPoints;
+    return { transferStops: transferPoints, fromOtp };
 }
 
 /**

@@ -96,7 +96,19 @@ export let lissyInfo: LissyObj = { availableTripsByLines: [], availableDates: []
 // Run only when the server starts, not in tests
 if (import.meta.main) {
   // Get all transfer stops and trips that include delay information when the server starts
-  transferStops = await getTransferStops();
+  // When OTP is down (e.g. walter outage), start with stops from CSV and retry OTP in the background
+  // instead of crashing (a crash = container restart loop every ~30 s)
+  const loadTransferStops = async () => {
+    const result = await getTransferStops();
+    transferStops = result.transferStops;
+    if (!result.fromOtp && Deno.env.get('OTP_URL')) {
+      setTimeout(loadTransferStops, 5 * 60 * 1000);
+    }
+    else if (result.fromOtp) {
+      appLogger.info("Transfer stops loaded from OTP");
+    }
+  };
+  await loadTransferStops();
   lissyInfo = await getTripsForLines()
 
   const externalGTFS = parseArguments()
